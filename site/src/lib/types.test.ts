@@ -146,7 +146,7 @@ function points(coords: unknown): number[][] {
 }
 
 /** Validate one snapshot-shaped directory (the live data and every snapshot share the shapes). */
-function checkSet(dir: string, ext = ''): void {
+function checkSet(dir: string, ext = '', recompute = true): void {
   const meta = read(`${dir}meta.json${ext}`);
   expect(validate(meta, metaShape, 'meta')).toEqual([]);
   for (const key of REQUIRED_COUNTS) expect(meta.counts, `counts.${key}`).toHaveProperty(key);
@@ -168,8 +168,9 @@ function checkSet(dir: string, ext = ''): void {
   // street_key is borough|normalized name (no spaces)|tier
   for (const s of streets) expect(s.street_key, s.street_key).toMatch(/^[^|]+\|[^| ]+\|[12]$/);
 
-  // Scores and scored counts recompute from the crash export (the 2026-11-23 snapshot uses the
-  // same rows up to its own data date).
+  // Scores and scored counts recompute from the crash export. Only the live set and the newest
+  // snapshot can be checked this way: crashes are reported late, so rows dated inside an older
+  // snapshot's window are backfilled into the export after that snapshot is frozen.
   const rows = readFileSync(join(DATA, 'crashes/citywide.csv'), 'utf8').trim().split('\n').slice(1)
     .map(parseCsvLine)
     .map((c) => ({ date: c[1], seg: c[8], conf: c[9], lane: c[10], inj: Number(c[11]), killed: Number(c[12]) }))
@@ -177,7 +178,7 @@ function checkSet(dir: string, ext = ''): void {
     .filter((r) => ['high', 'medium'].includes(r.conf) && ['none', 'paint', 'sharrow'].includes(r.lane));
   const rowsBySeg = new Map<string, typeof rows>();
   for (const r of rows) rowsBySeg.set(r.seg, [...(rowsBySeg.get(r.seg) ?? []), r]);
-  for (const b of blocks) {
+  for (const b of recompute ? blocks : []) {
     const rs = rowsBySeg.get(b.segmentid) ?? [];
     const score = rs.reduce((t, r) => t + (r.killed * 10 + r.inj) * (r.date >= meta.recent_start ? 1 : 0.5), 0);
     expect(Math.abs(b.score - score), `${b.segmentid} score ${b.score} vs ${score}`).toBeLessThan(1e-9);
@@ -223,7 +224,7 @@ describe('fixtures match contract', () => {
     expect(index.dates).toEqual([...index.dates].sort().reverse());
     expect(read('meta.json').data_date).toBe(index.latest);
     for (const date of index.dates) {
-      checkSet(`snapshots/${date}/`, '.gz');
+      checkSet(`snapshots/${date}/`, '.gz', date === index.latest);
       expect(read(`snapshots/${date}/meta.json.gz`).data_date).toBe(date);
     }
   });
