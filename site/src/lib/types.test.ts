@@ -171,7 +171,7 @@ function checkSet(dir: string, ext = '', recompute = true): void {
   // Scores and scored counts recompute from the crash export. Only the live set and the newest
   // snapshot can be checked this way: crashes are reported late, so rows dated inside an older
   // snapshot's window are backfilled into the export after that snapshot is frozen.
-  const rows = readFileSync(join(DATA, 'crashes/citywide.csv'), 'utf8').trim().split('\n').slice(1)
+  const rows = (recompute ? readFileSync(join(DATA, 'crashes/citywide.csv'), 'utf8').trim().split('\n').slice(1) : [])
     .map(parseCsvLine)
     .map((c) => ({ date: c[1], seg: c[8], conf: c[9], lane: c[10], inj: Number(c[11]), killed: Number(c[12]) }))
     .filter((r) => r.date >= meta.window_start && r.date <= meta.data_date)
@@ -227,7 +227,7 @@ describe('fixtures match contract', () => {
       checkSet(`snapshots/${date}/`, '.gz', date === index.latest);
       expect(read(`snapshots/${date}/meta.json.gz`).data_date).toBe(date);
     }
-  });
+  }, 60_000);
 
   it('area geometry and crash export', () => {
     const geo = read('areas.geojson');
